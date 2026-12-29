@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block title %}MEDBAY · Know what's in your cabinet{% endblock %}{% block content %}
+<section class="hero">
+ <div class="hero-copy"><div class="eyebrow"><i></i> YOUR MEDICINE, IN CONTROL</div><h1>Healthier habits<br>start with <em>clarity.</em></h1>
+ <p>A calmer, smarter way to organize medicine stock. Track quantities, keep expiry dates in sight, and know what needs attention — all in one place.</p>
+ <div class="actions"><a class="btn primary" href="{{ url_for('register') }}">Create your workspace <span>↗</span></a><a class="btn secondary" href="{{ url_for('login') }}">I already have an account</a></div>
+ <div class="hero-proof"><span class="proof-icon">✓</span> Private workspace <b>·</b> Simple inventory <b>·</b> Clear expiry status</div></div>
+ <div class="visual-wrap"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="visual-card"><div class="visual-top"><span class="mini-logo">M+</span><span class="live-dot">● INVENTORY HEALTH</span></div><div class="visual-title">Your cabinet,<br><strong>at a glance.</strong></div><div class="health-meter"><div class="meter-ring"><span>✓</span></div><div><b>Stay on top of it</b><small>Keep every item accounted for</small></div></div><div class="preview-list"><div><i class="pill pill-green"></i><span>In date</span><b>Ready</b></div><div><i class="pill pill-amber"></i><span>Expiring soon</span><b>Review</b></div><div><i class="pill pill-red"></i><span>Expired</span><b>Action needed</b></div></div></div><div class="float-chip chip-one">✦&nbsp; Smart tracking</div><div class="float-chip chip-two">30-day expiry watch</div></div>
+</section>
+<section class="feature-strip"><div><span>01</span><b>One clear inventory</b><small>All your items in one view</small></div><div><span>02</span><b>Expiry awareness</b><small>Spot dates that need attention</small></div><div><span>03</span><b>Useful reports</b><small>Review stock at a glance</small></div></section>
+{% endblock %}

@@ -1,0 +1,22 @@
+MEDBAY ADVANCED - தமிழ் வழிகாட்டி
+
+Advanced features:
+- Analytics dashboard: medicine count, total units, category stock, expiry health.
+- Alerts page: expired, expiring soon, low stock (10 units or fewer), out of stock.
+- Existing login/register and user-separated inventory.
+- Android WebView app and website use the same live server URL.
+
+Online deploy:
+1. MEDBAY_PYTHON folder-ஐ GitHub-க்கு upload செய்யவும்.
+2. Render-ல் New Web Service செய்து repository connect செய்யவும்.
+3. Build: pip install -r requirements.txt
+4. Start: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+5. MEDBAY_SECRET_KEY secret அமைக்கவும்.
+6. Production-ல் database data நிலைத்திருக்க persistent disk அல்லது PostgreSQL migration அமைக்கவும்.
+7. Deploy ஆன HTTPS URL-ஐ MEDBAY_ANDROID/app/src/main/java/com/medbay/app/MainActivity.java-ல் SERVER_URL ஆக மாற்றவும்.
+
+Limitations:
+- SMS/push notification provider இன்னும் இணைக்கப்படவில்லை; alerts app/website-இல் பட்டியலாகும்.
+- Admin role/branch management workflow இன்னும் சேர்க்கப்படவில்லை.
+- இது inventory tracker மட்டுமே; diagnosis அல்லது prescription வழங்காது.
+- மருத்துவ/நோயாளர் தகவல் சேமிப்பதற்கு முன் security, privacy, backup review அவசியம்.

@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}{{ 'Edit' if medicine else 'Add' }} Medicine | MEDBAY{% endblock %}{% block content %}
+<section class="form-panel"><span class="eyebrow">MEDICINE INVENTORY</span><h1>{{ 'Edit medicine' if medicine else 'Add new medicine' }}</h1><form method="post" class="medicine-grid">
+<div class="field wide"><label>Medicine name *</label><input name="name" required value="{{ medicine.name if medicine else '' }}" placeholder="e.g. Paracetamol"></div>
+<div class="field"><label>Category</label><input name="category" value="{{ medicine.category if medicine else '' }}" placeholder="Tablet / Syrup"></div>
+<div class="field"><label>Batch number</label><input name="batch_no" value="{{ medicine.batch_no if medicine else '' }}" placeholder="Batch ID"></div>
+<div class="field"><label>Quantity *</label><input type="number" min="0" name="quantity" required value="{{ medicine.quantity if medicine else '0' }}"></div>
+<div class="field"><label>Purchase date</label><input type="date" name="purchase_date" value="{{ medicine.purchase_date if medicine and medicine.purchase_date else '' }}"></div>
+<div class="field"><label>Expiry date *</label><input type="date" name="expiry_date" required value="{{ medicine.expiry_date if medicine else '' }}"></div>
+<div class="field wide"><label>Notes</label><textarea name="notes" rows="3" placeholder="Optional notes">{{ medicine.notes if medicine else '' }}</textarea></div>
+<div class="field wide form-actions"><a class="btn secondary" href="{{ url_for('medicines') }}">Cancel</a><button class="btn primary">Save medicine</button></div>
+</form></section>{% endblock %}

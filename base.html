@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#092b2b">
+<meta name="description" content="MEDBAY smart medicine inventory and expiry tracking">
+<link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+<title>{% block title %}MEDBAY · Smart Health Inventory{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+<header class="topbar"><a class="brand" href="{{ url_for('home') }}"><span class="brand-mark">M<span>+</span></span><span>MEDBAY<small>SMART HEALTH INVENTORY</small></span></a>
+<nav>{% if session.get('user_id') %}<a href="{{ url_for('dashboard') }}">Overview</a><a href="{{ url_for('medicines') }}">Inventory</a><a href="{{ url_for('reports') }}">Reports</a><a href="{{ url_for('analytics') }}">Analytics</a><a href="{{ url_for('alerts') }}">Alerts</a><a class="nav-cta" href="{{ url_for('medicine_form') }}">＋ Add medicine</a><a class="logout" href="{{ url_for('logout') }}">Sign out</a>{% else %}<a href="{{ url_for('login') }}">Sign in</a><a class="nav-cta" href="{{ url_for('register') }}">Get started ↗</a>{% endif %}</nav></header>
+<main class="container">
+{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endif %}{% endwith %}
+{% block content %}{% endblock %}
+</main>
+<footer><span class="footer-brand">MEDBAY<span>+</span></span><span>Clarity for every cabinet. · Medicine inventory tracker</span><span>© 2026 MEDBAY</span></footer>
+<script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('/static/sw.js').catch(()=>{})); }</script>
+</body></html>
