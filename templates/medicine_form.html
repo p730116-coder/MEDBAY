@@ -19,19 +19,33 @@
             <input name="category" value="{{ medicine.category if medicine else '' }}" placeholder="Tablet / Syrup">
         </div>
 
-        <div class="field">
-            <label>Batch number / Barcode</label>
-            <input id="batch_no" name="batch_no" value="{{ medicine.batch_no if medicine else '' }}" placeholder="Scan or enter number">
+        <div class="field wide">
+            <label>Barcode / Batch number</label>
+            <input id="batch_no" name="batch_no"
+                   value="{{ medicine.batch_no if medicine else '' }}"
+                   placeholder="USB scanner or camera scan">
+            <button type="button" class="btn secondary" id="usbFocus">
+                Use Barcode Machine
+            </button>
+            <p>USB / Bluetooth scanner-ஐ connect செய்து barcode scan செய்யுங்கள். Enter தானாக வந்தால் பதிவு செய்யப்படும்.</p>
         </div>
 
         <div class="field wide">
-            <label>Mobile Camera Barcode Scanner</label>
-            <button type="button" class="btn primary" id="startScan">Open Camera Scanner</button>
-            <button type="button" class="btn secondary" id="stopScan" style="display:none;">Stop Scanner</button>
+            <label>Camera Barcode Scanner</label>
 
-            <div id="reader" style="width:100%;max-width:450px;margin-top:15px;"></div>
+            <button type="button" class="btn primary" id="startScan">
+                Start Camera Scanner
+            </button>
 
-            <p id="scanStatus">Press Open Camera Scanner to start.</p>
+            <button type="button" class="btn secondary" id="stopScan" style="display:none;">
+                Stop Camera
+            </button>
+
+            <video id="barcodeVideo" autoplay muted playsinline
+                   style="width:100%;max-width:500px;margin-top:15px;display:none;border-radius:12px;">
+            </video>
+
+            <p id="scanStatus">Ready to scan barcode.</p>
         </div>
 
         <div class="field">
@@ -62,120 +76,158 @@
     </form>
 </section>
 
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://unpkg.com/@zxing/browser@0.1.5/umd/index.min.js"></script>
 
 <script>
-let scanner = null;
-let scanning = false;
-
+const batchInput = document.getElementById("batch_no");
+const statusText = document.getElementById("scanStatus");
+const video = document.getElementById("barcodeVideo");
 const startButton = document.getElementById("startScan");
 const stopButton = document.getElementById("stopScan");
-const statusText = document.getElementById("scanStatus");
-const batchInput = document.getElementById("batch_no");
 
-startButton.addEventListener("click", async function () {
+let scanner = null;
+let cameraControls = null;
+let alreadyScanned = false;
 
-    if (typeof Html5Qrcode === "undefined") {
-        statusText.textContent = "Scanner library failed to load. Check internet.";
+// USB / Bluetooth barcode scanner
+document.getElementById("usbFocus").addEventListener("click", () => {
+    batchInput.focus();
+    statusText.textContent = "Barcode machine ready. Scan now.";
+});
+
+// Barcode machine usually sends Enter after scanning
+batchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+        event.preventDefault();
+
+        const value = batchInput.value.trim();
+
+        if (value) {
+            statusText.textContent = "Barcode received: " + value;
+        }
+    }
+});
+
+// Camera scanner
+startButton.addEventListener("click", async () => {
+
+    if (typeof ZXing === "undefined" ||
+        typeof ZXingBrowser === "undefined") {
+        statusText.textContent = "Scanner library not loaded. Check internet.";
         return;
     }
 
-    if (scanning) return;
-
     try {
-        scanner = new Html5Qrcode("reader", {
-            formatsToSupport: [
-                Html5QrcodeSupportedFormats.EAN_13,
-                Html5QrcodeSupportedFormats.EAN_8,
-                Html5QrcodeSupportedFormats.UPC_A,
-                Html5QrcodeSupportedFormats.UPC_E,
-                Html5QrcodeSupportedFormats.CODE_128,
-                Html5QrcodeSupportedFormats.CODE_39,
-                Html5QrcodeSupportedFormats.ITF
-            ],
-            verbose: false
-        });
+        alreadyScanned = false;
 
-        statusText.textContent = "Starting camera...";
+        const hints = new Map();
 
-        await scanner.start(
-            { facingMode: "environment" },
+        hints.set(
+            ZXing.DecodeHintType.POSSIBLE_FORMATS,
+            [
+                ZXing.BarcodeFormat.EAN_13,
+                ZXing.BarcodeFormat.EAN_8,
+                ZXing.BarcodeFormat.UPC_A,
+                ZXing.BarcodeFormat.UPC_E,
+                ZXing.BarcodeFormat.CODE_128,
+                ZXing.BarcodeFormat.CODE_39,
+                ZXing.BarcodeFormat.ITF,
+                ZXing.BarcodeFormat.QR_CODE
+            ]
+        );
+
+        hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+
+        scanner = new ZXingBrowser.BrowserMultiFormatReader(
+            hints,
+            { delayBetweenScanAttempts: 80 }
+        );
+
+        video.style.display = "block";
+        statusText.textContent = "Opening camera...";
+
+        cameraControls = await scanner.decodeFromConstraints(
             {
-                fps: 15,
-                qrbox: function (width, height) {
-                    return {
-                        width: Math.min(300, Math.floor(width * 0.85)),
-                        height: Math.min(180, Math.floor(height * 0.45))
-                    };
-                },
-                aspectRatio: 1.777,
-                disableFlip: false,
-                videoConstraints: {
-                    facingMode: "environment",
+                video: {
+                    facingMode: { ideal: "environment" },
                     width: { ideal: 1920 },
                     height: { ideal: 1080 }
+                },
+                audio: false
+            },
+            video,
+            (result, error) => {
+
+                if (result && !alreadyScanned) {
+                    alreadyScanned = true;
+
+                    const value = result.getText();
+                    batchInput.value = value;
+
+                    statusText.textContent =
+                        "Barcode scanned successfully: " + value;
+
+                    stopCamera();
                 }
-            },
-
-            async function (decodedText) {
-
-                batchInput.value = decodedText;
-
-                statusText.textContent =
-                    "Barcode scanned successfully: " + decodedText;
-
-                await stopScanner();
-            },
-
-            function () {
-                // Continue scanning until a barcode is detected.
             }
         );
 
-        scanning = true;
         startButton.style.display = "none";
         stopButton.style.display = "inline-block";
 
         statusText.textContent =
-            "Camera active. Keep barcode straight and close to camera.";
+            "Camera ready. Keep barcode clear and steady.";
+
+        // Enable continuous autofocus if camera supports it
+        const stream = video.srcObject;
+        const track = stream && stream.getVideoTracks()[0];
+
+        if (track && track.getCapabilities) {
+            const capabilities = track.getCapabilities();
+
+            if (capabilities.focusMode &&
+                capabilities.focusMode.includes("continuous")) {
+                try {
+                    await track.applyConstraints({
+                        advanced: [{ focusMode: "continuous" }]
+                    });
+                } catch (e) {
+                    console.log("Autofocus setting unavailable.");
+                }
+            }
+        }
 
     } catch (error) {
-
+        console.error(error);
         statusText.textContent =
             "Camera error. Allow camera permission and try again.";
-
-        console.error(error);
-        scanner = null;
+        stopCamera();
     }
 });
 
-async function stopScanner() {
-
-    if (scanner && scanning) {
-        try {
-            await scanner.stop();
-        } catch (error) {
-            console.log(error);
-        }
+function stopCamera() {
+    if (cameraControls) {
+        cameraControls.stop();
+        cameraControls = null;
     }
 
-    scanner = null;
-    scanning = false;
+    if (video.srcObject) {
+        video.srcObject.getTracks().forEach(track => track.stop());
+        video.srcObject = null;
+    }
 
+    video.style.display = "none";
     startButton.style.display = "inline-block";
     stopButton.style.display = "none";
 }
 
-stopButton.addEventListener("click", async function () {
-    await stopScanner();
-    statusText.textContent = "Scanner stopped.";
+stopButton.addEventListener("click", () => {
+    stopCamera();
+    statusText.textContent = "Camera stopped.";
 });
 
-window.addEventListener("beforeunload", function () {
-    if (scanner && scanning) {
-        scanner.stop();
-    }
-});
+window.addEventListener("pagehide", stopCamera);
 </script>
 
 {% endblock %}
