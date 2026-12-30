@@ -1,8 +1,8 @@
-
+```html
 {% extends "base.html" %}
 {% block title %}{{ 'Edit' if medicine else 'Add' }} Medicine | MEDBAY{% endblock %}
-{% block content %}
 
+{% block content %}
 <section class="form-panel">
     <span class="eyebrow">MEDICINE INVENTORY</span>
     <h1>{{ 'Edit medicine' if medicine else 'Add new medicine' }}</h1>
@@ -11,12 +11,16 @@
 
         <div class="field wide">
             <label>Medicine name *</label>
-            <input name="name" required value="{{ medicine.name if medicine else '' }}" placeholder="e.g. Paracetamol">
+            <input name="name" required
+                   value="{{ medicine.name if medicine else '' }}"
+                   placeholder="e.g. Paracetamol">
         </div>
 
         <div class="field">
             <label>Category</label>
-            <input name="category" value="{{ medicine.category if medicine else '' }}" placeholder="Tablet / Syrup">
+            <input name="category"
+                   value="{{ medicine.category if medicine else '' }}"
+                   placeholder="Tablet / Syrup">
         </div>
 
         <div class="field wide">
@@ -38,33 +42,40 @@
                 Start Camera Scanner
             </button>
 
-            <button type="button" class="btn secondary" id="stopScan" style="display:none;">
+            <button type="button" class="btn secondary"
+                    id="stopScan" style="display:none;">
                 Stop Camera
             </button>
 
-            <div id="reader" style="width:100%;max-width:500px;margin-top:15px;"></div>
+            <div id="reader"
+                 style="width:100%;max-width:500px;margin-top:15px;">
+            </div>
 
             <p id="scanStatus">Ready to scan.</p>
         </div>
 
         <div class="field">
             <label>Quantity *</label>
-            <input type="number" min="0" name="quantity" required value="{{ medicine.quantity if medicine else '0' }}">
+            <input type="number" min="0" name="quantity" required
+                   value="{{ medicine.quantity if medicine else '0' }}">
         </div>
 
         <div class="field">
             <label>Purchase date</label>
-            <input type="date" name="purchase_date" value="{{ medicine.purchase_date if medicine and medicine.purchase_date else '' }}">
+            <input type="date" name="purchase_date"
+                   value="{{ medicine.purchase_date if medicine and medicine.purchase_date else '' }}">
         </div>
 
         <div class="field">
             <label>Expiry date *</label>
-            <input type="date" name="expiry_date" required value="{{ medicine.expiry_date if medicine else '' }}">
+            <input type="date" name="expiry_date" required
+                   value="{{ medicine.expiry_date if medicine else '' }}">
         </div>
 
         <div class="field wide">
             <label>Notes</label>
-            <textarea name="notes" rows="3" placeholder="Optional notes">{{ medicine.notes if medicine else '' }}</textarea>
+            <textarea name="notes" rows="3"
+                      placeholder="Optional notes">{{ medicine.notes if medicine else '' }}</textarea>
         </div>
 
         <div class="field wide form-actions">
@@ -84,6 +95,23 @@ const stopButton = document.getElementById("stopScan");
 let scanner = null;
 let libraryLoading = null;
 
+const barcodeFormats = [
+    Html5QrcodeSupportedFormats.QR_CODE,
+    Html5QrcodeSupportedFormats.EAN_13,
+    Html5QrcodeSupportedFormats.EAN_8,
+    Html5QrcodeSupportedFormats.UPC_A,
+    Html5QrcodeSupportedFormats.UPC_E,
+    Html5QrcodeSupportedFormats.CODE_128,
+    Html5QrcodeSupportedFormats.CODE_39,
+    Html5QrcodeSupportedFormats.CODE_93,
+    Html5QrcodeSupportedFormats.CODABAR,
+    Html5QrcodeSupportedFormats.ITF,
+    Html5QrcodeSupportedFormats.DATA_MATRIX,
+    Html5QrcodeSupportedFormats.PDF_417,
+    Html5QrcodeSupportedFormats.AZTEC
+];
+
+// USB / Bluetooth keyboard scanner
 document.getElementById("usbFocus").addEventListener("click", () => {
     batchInput.focus();
     statusText.textContent = "Barcode machine ready. Scan now.";
@@ -96,17 +124,18 @@ batchInput.addEventListener("keydown", event => {
     }
 });
 
-// Load library from multiple CDN providers
+// Load scanner library
 function loadLibrary(url) {
     return new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = url;
 
         script.onload = () => {
-            if (typeof window.Html5Qrcode === "function") {
+            if (window.Html5Qrcode &&
+                window.Html5QrcodeSupportedFormats) {
                 resolve(true);
             } else {
-                reject(new Error("Library global not found"));
+                reject(new Error("Scanner library unavailable"));
             }
         };
 
@@ -120,8 +149,7 @@ function loadLibrary(url) {
 }
 
 async function ensureLibrary() {
-    if (typeof window.Html5Qrcode === "function") return true;
-
+    if (window.Html5Qrcode) return true;
     if (libraryLoading) return libraryLoading;
 
     libraryLoading = (async () => {
@@ -136,7 +164,7 @@ async function ensureLibrary() {
                 await loadLibrary(url);
                 return true;
             } catch (error) {
-                console.warn("CDN failed:", url, error);
+                console.warn("Scanner CDN failed:", error);
             }
         }
 
@@ -150,6 +178,26 @@ async function ensureLibrary() {
     }
 }
 
+// Stop scanner safely
+async function stopScanner() {
+    if (scanner) {
+        try {
+            if (scanner.isScanning) {
+                await scanner.stop();
+            }
+            scanner.clear();
+        } catch (error) {
+            console.warn("Stop error:", error);
+        }
+        scanner = null;
+    }
+
+    startButton.disabled = false;
+    startButton.style.display = "inline-block";
+    stopButton.style.display = "none";
+}
+
+// Start camera
 startButton.addEventListener("click", async () => {
     startButton.disabled = true;
     statusText.textContent = "Loading scanner library...";
@@ -158,28 +206,24 @@ startButton.addEventListener("click", async () => {
         const loaded = await ensureLibrary();
 
         if (!loaded) {
-            throw new Error("All scanner CDNs failed");
+            throw new Error("Scanner library failed to load. Check internet.");
         }
 
         scanner = new Html5Qrcode("reader", {
             verbose: false,
-            formatsToSupport: [
-                Html5QrcodeSupportedFormats.EAN_13,
-                Html5QrcodeSupportedFormats.EAN_8,
-                Html5QrcodeSupportedFormats.UPC_A,
-                Html5QrcodeSupportedFormats.UPC_E,
-                Html5QrcodeSupportedFormats.CODE_128,
-                Html5QrcodeSupportedFormats.CODE_39,
-                Html5QrcodeSupportedFormats.ITF,
-                Html5QrcodeSupportedFormats.QR_CODE
-            ]
+            formatsToSupport: barcodeFormats
         });
 
         statusText.textContent = "Opening camera...";
 
         const config = {
-            fps: 20,
-            qrbox: { width: 300, height: 150 },
+            fps: 15,
+            qrbox: (width, height) => {
+                return {
+                    width: Math.min(350, Math.floor(width * 0.85)),
+                    height: Math.min(180, Math.floor(height * 0.45))
+                };
+            },
             aspectRatio: 1.777,
             disableFlip: false
         };
@@ -190,10 +234,10 @@ startButton.addEventListener("click", async () => {
 
             async decodedText => {
                 batchInput.value = decodedText;
-                statusText.textContent =
-                    "Barcode scanned: " + decodedText;
+                statusText.textContent = "Barcode scanned: " + decodedText;
 
                 await stopScanner();
+                batchInput.focus();
             },
 
             () => {}
@@ -201,38 +245,16 @@ startButton.addEventListener("click", async () => {
 
         startButton.style.display = "none";
         stopButton.style.display = "inline-block";
-        statusText.textContent = "Camera ready. Point at barcode.";
+        statusText.textContent =
+            "Camera ready. Keep barcode inside scanning box.";
 
     } catch (error) {
-        console.error(error);
+        console.error("Scanner error:", error);
 
-        statusText.textContent =
-            "Scanner error: " + error.message;
-
+        statusText.textContent = "Scanner error: " + error.message;
         await stopScanner();
     }
-
-    startButton.disabled = false;
 });
-
-async function stopScanner() {
-    if (scanner) {
-        try {
-            if (scanner.isScanning) {
-                await scanner.stop();
-            }
-            scanner.clear();
-        } catch (error) {
-            console.warn(error);
-        }
-
-        scanner = null;
-    }
-
-    startButton.disabled = false;
-    startButton.style.display = "inline-block";
-    stopButton.style.display = "none";
-}
 
 stopButton.addEventListener("click", async () => {
     await stopScanner();
@@ -241,9 +263,9 @@ stopButton.addEventListener("click", async () => {
 
 window.addEventListener("pagehide", () => {
     if (scanner && scanner.isScanning) {
-        scanner.stop();
+        scanner.stop().catch(console.warn);
     }
 });
 </script>
-
 {% endblock %}
+```
