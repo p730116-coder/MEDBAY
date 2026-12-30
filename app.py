@@ -1,3 +1,4 @@
+
 def init_db():
     db = sqlite3.connect(DB_PATH)
     db.execute("PRAGMA foreign_keys = ON")
@@ -9,6 +10,7 @@ def init_db():
         password_hash TEXT NOT NULL,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
     CREATE TABLE IF NOT EXISTS medicines (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
@@ -22,13 +24,15 @@ def init_db():
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-    CREATE INDEX IF NOT EXISTS idx_medicines_user_expiry ON medicines(user_id, expiry_date);
+
+    CREATE INDEX IF NOT EXISTS idx_medicines_user_expiry
+    ON medicines(user_id, expiry_date);
     """)
     db.commit()
     db.close()
 
 
-# Database tables automatically create when app starts
+# Automatically create database tables when app starts
 init_db()
 
 
