@@ -28,7 +28,7 @@
             <button type="button" class="btn secondary" id="usbFocus">
                 Use Barcode Machine
             </button>
-            <p>USB / Bluetooth scanner connect செய்து barcode scan செய்யுங்கள்.</p>
+            <p>USB / Bluetooth scanner connect செய்து scan செய்யுங்கள்.</p>
         </div>
 
         <div class="field wide">
@@ -42,11 +42,9 @@
                 Stop Camera
             </button>
 
-            <video id="barcodeVideo" autoplay muted playsinline
-                   style="width:100%;max-width:500px;margin-top:15px;display:none;border-radius:12px;">
-            </video>
+            <div id="reader" style="width:100%;max-width:500px;margin-top:15px;"></div>
 
-            <p id="scanStatus">Ready to scan barcode.</p>
+            <p id="scanStatus">Ready to scan.</p>
         </div>
 
         <div class="field">
@@ -80,265 +78,172 @@
 <script>
 const batchInput = document.getElementById("batch_no");
 const statusText = document.getElementById("scanStatus");
-const video = document.getElementById("barcodeVideo");
 const startButton = document.getElementById("startScan");
 const stopButton = document.getElementById("stopScan");
 
-let stream = null;
-let detector = null;
-let scanTimer = null;
-let scanning = false;
-let zxingReader = null;
-let zxingControls = null;
+let scanner = null;
+let libraryLoading = null;
 
-const formats = [
-    "ean_13", "ean_8", "upc_a", "upc_e",
-    "code_128", "code_39", "itf", "qr_code"
-];
-
-// USB / Bluetooth barcode machine
 document.getElementById("usbFocus").addEventListener("click", () => {
     batchInput.focus();
     statusText.textContent = "Barcode machine ready. Scan now.";
 });
 
-batchInput.addEventListener("keydown", (event) => {
+batchInput.addEventListener("keydown", event => {
     if (event.key === "Enter") {
         event.preventDefault();
-
-        if (batchInput.value.trim()) {
-            statusText.textContent =
-                "Barcode received: " + batchInput.value.trim();
-        }
+        statusText.textContent = "Barcode received: " + batchInput.value;
     }
 });
 
-// Load ZXing with CDN fallback
-function loadScript(url) {
+// Load library from multiple CDN providers
+function loadLibrary(url) {
     return new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = url;
-        script.onload = resolve;
+
+        script.onload = () => {
+            if (typeof window.Html5Qrcode === "function") {
+                resolve(true);
+            } else {
+                reject(new Error("Library global not found"));
+            }
+        };
+
         script.onerror = () => {
             script.remove();
-            reject(new Error("Library loading failed"));
+            reject(new Error("CDN unavailable"));
         };
+
         document.head.appendChild(script);
     });
 }
 
-async function loadZXing() {
-    if (window.ZXing && window.ZXingBrowser) return true;
+async function ensureLibrary() {
+    if (typeof window.Html5Qrcode === "function") return true;
 
-    const sources = [
-        [
-            "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js",
-            "https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/index.min.js"
-        ],
-        [
-            "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js",
-            "https://unpkg.com/@zxing/browser@0.1.5/umd/index.min.js"
-        ]
-    ];
+    if (libraryLoading) return libraryLoading;
 
-    for (const pair of sources) {
-        try {
-            if (!window.ZXing) await loadScript(pair[0]);
-            if (!window.ZXingBrowser) await loadScript(pair[1]);
+    libraryLoading = (async () => {
+        const urls = [
+            "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js",
+            "https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.9/html5-qrcode.min.js",
+            "https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"
+        ];
 
-            if (window.ZXing && window.ZXingBrowser) return true;
-        } catch (error) {
-            console.warn("Trying another scanner CDN", error);
+        for (const url of urls) {
+            try {
+                await loadLibrary(url);
+                return true;
+            } catch (error) {
+                console.warn("CDN failed:", url, error);
+            }
         }
-    }
 
-    return false;
-}
-
-function scanned(value) {
-    if (!scanning) return;
-
-    batchInput.value = value;
-    statusText.textContent = "Barcode scanned: " + value;
-    stopCamera();
-}
-
-// Start camera
-startButton.addEventListener("click", async () => {
-    if (scanning) return;
-
-    scanning = true;
-    startButton.disabled = true;
-    statusText.textContent = "Loading camera...";
+        return false;
+    })();
 
     try {
-        stream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: {
-                facingMode: { ideal: "environment" },
-                width: { ideal: 1920 },
-                height: { ideal: 1080 }
-            }
-        });
+        return await libraryLoading;
+    } finally {
+        libraryLoading = null;
+    }
+}
 
-        video.srcObject = stream;
-        video.style.display = "block";
+startButton.addEventListener("click", async () => {
+    startButton.disabled = true;
+    statusText.textContent = "Loading scanner library...";
 
-        await video.play();
-
-        const track = stream.getVideoTracks()[0];
-
-        // Continuous autofocus where supported
-        if (track.getCapabilities) {
-            const caps = track.getCapabilities();
-
-            if (caps.focusMode &&
-                caps.focusMode.includes("continuous")) {
-                try {
-                    await track.applyConstraints({
-                        advanced: [{ focusMode: "continuous" }]
-                    });
-                } catch (e) {
-                    console.log("Autofocus not supported");
-                }
-            }
-        }
-
-        // Try native browser detector first
-        if ("BarcodeDetector" in window) {
-            try {
-                const supported =
-                    await BarcodeDetector.getSupportedFormats();
-
-                const available = formats.filter(
-                    format => supported.includes(format)
-                );
-
-                detector = new BarcodeDetector({
-                    formats: available
-                });
-
-                statusText.textContent =
-                    "Camera ready. Point at the barcode.";
-
-                scanTimer = setInterval(async () => {
-                    if (!scanning || video.readyState < 2) return;
-
-                    try {
-                        const results = await detector.detect(video);
-
-                        if (results.length > 0) {
-                            scanned(results[0].rawValue);
-                        }
-                    } catch (error) {
-                        console.log("Detection retry", error);
-                    }
-                }, 100);
-
-                startButton.disabled = false;
-                startButton.style.display = "none";
-                stopButton.style.display = "inline-block";
-                return;
-
-            } catch (error) {
-                console.warn("Native detector unavailable", error);
-            }
-        }
-
-        // Fallback to ZXing
-        statusText.textContent = "Loading barcode engine...";
-
-        const loaded = await loadZXing();
+    try {
+        const loaded = await ensureLibrary();
 
         if (!loaded) {
-            throw new Error("Barcode libraries could not load");
+            throw new Error("All scanner CDNs failed");
         }
 
-        const hints = new Map();
-
-        hints.set(
-            ZXing.DecodeHintType.POSSIBLE_FORMATS,
-            [
-                ZXing.BarcodeFormat.EAN_13,
-                ZXing.BarcodeFormat.EAN_8,
-                ZXing.BarcodeFormat.UPC_A,
-                ZXing.BarcodeFormat.UPC_E,
-                ZXing.BarcodeFormat.CODE_128,
-                ZXing.BarcodeFormat.CODE_39,
-                ZXing.BarcodeFormat.ITF,
-                ZXing.BarcodeFormat.QR_CODE
+        scanner = new Html5Qrcode("reader", {
+            verbose: false,
+            formatsToSupport: [
+                Html5QrcodeSupportedFormats.EAN_13,
+                Html5QrcodeSupportedFormats.EAN_8,
+                Html5QrcodeSupportedFormats.UPC_A,
+                Html5QrcodeSupportedFormats.UPC_E,
+                Html5QrcodeSupportedFormats.CODE_128,
+                Html5QrcodeSupportedFormats.CODE_39,
+                Html5QrcodeSupportedFormats.ITF,
+                Html5QrcodeSupportedFormats.QR_CODE
             ]
+        });
+
+        statusText.textContent = "Opening camera...";
+
+        const config = {
+            fps: 20,
+            qrbox: { width: 300, height: 150 },
+            aspectRatio: 1.777,
+            disableFlip: false
+        };
+
+        await scanner.start(
+            { facingMode: "environment" },
+            config,
+
+            async decodedText => {
+                batchInput.value = decodedText;
+                statusText.textContent =
+                    "Barcode scanned: " + decodedText;
+
+                await stopScanner();
+            },
+
+            () => {}
         );
 
-        hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
-
-        zxingReader = new ZXingBrowser.BrowserMultiFormatReader(
-            hints,
-            { delayBetweenScanAttempts: 100 }
-        );
-
-        zxingControls = await zxingReader.decodeFromVideoElement(
-            video,
-            (result) => {
-                if (result) {
-                    scanned(result.getText());
-                }
-            }
-        );
-
-        startButton.disabled = false;
         startButton.style.display = "none";
         stopButton.style.display = "inline-block";
-
-        statusText.textContent = "Camera ready. Scan barcode.";
+        statusText.textContent = "Camera ready. Point at barcode.";
 
     } catch (error) {
         console.error(error);
 
         statusText.textContent =
-            error.message === "Barcode libraries could not load"
-            ? "Scanner library unavailable. Check internet or CDN access."
-            : "Camera error. Check camera permission and HTTPS.";
+            "Scanner error: " + error.message;
 
-        stopCamera();
+        await stopScanner();
     }
+
+    startButton.disabled = false;
 });
 
-function stopCamera() {
-    scanning = false;
+async function stopScanner() {
+    if (scanner) {
+        try {
+            if (scanner.isScanning) {
+                await scanner.stop();
+            }
+            scanner.clear();
+        } catch (error) {
+            console.warn(error);
+        }
 
-    if (scanTimer) {
-        clearInterval(scanTimer);
-        scanTimer = null;
+        scanner = null;
     }
-
-    if (zxingControls) {
-        zxingControls.stop();
-        zxingControls = null;
-    }
-
-    if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-        stream = null;
-    }
-
-    video.srcObject = null;
-    video.style.display = "none";
-
-    detector = null;
-    zxingReader = null;
 
     startButton.disabled = false;
     startButton.style.display = "inline-block";
     stopButton.style.display = "none";
 }
 
-stopButton.addEventListener("click", () => {
-    stopCamera();
+stopButton.addEventListener("click", async () => {
+    await stopScanner();
     statusText.textContent = "Camera stopped.";
 });
 
-window.addEventListener("pagehide", stopCamera);
+window.addEventListener("pagehide", () => {
+    if (scanner && scanner.isScanning) {
+        scanner.stop();
+    }
+});
 </script>
 
 {% endblock %}
