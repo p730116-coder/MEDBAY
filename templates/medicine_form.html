@@ -28,8 +28,10 @@
             <label>Mobile Camera Barcode Scanner</label>
             <button type="button" class="btn primary" id="startScan">Open Camera Scanner</button>
             <button type="button" class="btn secondary" id="stopScan" style="display:none;">Stop Scanner</button>
+
             <div id="reader" style="width:100%;max-width:450px;margin-top:15px;"></div>
-            <p id="scanStatus">Press Open Camera Scanner to scan a barcode.</p>
+
+            <p id="scanStatus">Press Open Camera Scanner to start.</p>
         </div>
 
         <div class="field">
@@ -60,54 +62,119 @@
     </form>
 </section>
 
-<script src="https://unpkg.com/html5-qrcode"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
 <script>
 let scanner = null;
+let scanning = false;
 
-document.getElementById("startScan").addEventListener("click", async function () {
-    const status = document.getElementById("scanStatus");
+const startButton = document.getElementById("startScan");
+const stopButton = document.getElementById("stopScan");
+const statusText = document.getElementById("scanStatus");
+const batchInput = document.getElementById("batch_no");
+
+startButton.addEventListener("click", async function () {
 
     if (typeof Html5Qrcode === "undefined") {
-        status.textContent = "Scanner library could not load. Check your internet connection.";
+        statusText.textContent = "Scanner library failed to load. Check internet.";
         return;
     }
 
+    if (scanning) return;
+
     try {
-        scanner = new Html5Qrcode("reader");
+        scanner = new Html5Qrcode("reader", {
+            formatsToSupport: [
+                Html5QrcodeSupportedFormats.EAN_13,
+                Html5QrcodeSupportedFormats.EAN_8,
+                Html5QrcodeSupportedFormats.UPC_A,
+                Html5QrcodeSupportedFormats.UPC_E,
+                Html5QrcodeSupportedFormats.CODE_128,
+                Html5QrcodeSupportedFormats.CODE_39,
+                Html5QrcodeSupportedFormats.ITF
+            ],
+            verbose: false
+        });
+
+        statusText.textContent = "Starting camera...";
 
         await scanner.start(
             { facingMode: "environment" },
-            { fps: 10, qrbox: { width: 250, height: 150 } },
+            {
+                fps: 15,
+                qrbox: function (width, height) {
+                    return {
+                        width: Math.min(300, Math.floor(width * 0.85)),
+                        height: Math.min(180, Math.floor(height * 0.45))
+                    };
+                },
+                aspectRatio: 1.777,
+                disableFlip: false,
+                videoConstraints: {
+                    facingMode: "environment",
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 }
+                }
+            },
+
             async function (decodedText) {
-                document.getElementById("batch_no").value = decodedText;
-                status.textContent = "Barcode scanned successfully: " + decodedText;
 
-                await scanner.stop();
-                scanner = null;
+                batchInput.value = decodedText;
 
-                document.getElementById("startScan").style.display = "inline-block";
-                document.getElementById("stopScan").style.display = "none";
+                statusText.textContent =
+                    "Barcode scanned successfully: " + decodedText;
+
+                await stopScanner();
+            },
+
+            function () {
+                // Continue scanning until a barcode is detected.
             }
         );
 
-        status.textContent = "Camera active. Point it at the medicine barcode.";
-        document.getElementById("startScan").style.display = "none";
-        document.getElementById("stopScan").style.display = "inline-block";
+        scanning = true;
+        startButton.style.display = "none";
+        stopButton.style.display = "inline-block";
+
+        statusText.textContent =
+            "Camera active. Keep barcode straight and close to camera.";
 
     } catch (error) {
-        status.textContent = "Camera could not open. Allow camera permission and try again.";
+
+        statusText.textContent =
+            "Camera error. Allow camera permission and try again.";
+
+        console.error(error);
+        scanner = null;
     }
 });
 
-document.getElementById("stopScan").addEventListener("click", async function () {
-    if (scanner) {
-        await scanner.stop();
-        scanner = null;
+async function stopScanner() {
+
+    if (scanner && scanning) {
+        try {
+            await scanner.stop();
+        } catch (error) {
+            console.log(error);
+        }
     }
 
-    document.getElementById("startScan").style.display = "inline-block";
-    document.getElementById("stopScan").style.display = "none";
-    document.getElementById("scanStatus").textContent = "Scanner stopped.";
+    scanner = null;
+    scanning = false;
+
+    startButton.style.display = "inline-block";
+    stopButton.style.display = "none";
+}
+
+stopButton.addEventListener("click", async function () {
+    await stopScanner();
+    statusText.textContent = "Scanner stopped.";
+});
+
+window.addEventListener("beforeunload", function () {
+    if (scanner && scanning) {
+        scanner.stop();
+    }
 });
 </script>
 
