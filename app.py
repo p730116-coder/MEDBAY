@@ -1,14 +1,26 @@
 
 from datetime import date, timedelta
 from functools import wraps
+from io import BytesIO
 import os
 import sqlite3
 
 from flask import (
     Flask, render_template, request, redirect,
-    url_for, flash, session, g
+    url_for, flash, session, g, send_file
 )
 from werkzeug.security import generate_password_hash, check_password_hash
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.platypus import (
+    SimpleDocTemplate, Table, TableStyle,
+    Paragraph, Spacer
+)
+from reportlab.lib.styles import getSampleStyleSheet
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
+
 
 APP_DIR = os.path.abspath(os.path.dirname(__file__))
 DB_PATH = os.path.join(APP_DIR, "medbay.db")
@@ -72,7 +84,6 @@ def init_db():
     db.close()
 
 
-# Automatically create database tables when app starts
 init_db()
 
 
@@ -95,6 +106,22 @@ def medicine_status(expiry_date):
     if exp <= today + timedelta(days=30):
         return "Expiring Soon"
     return "Safe"
+
+
+def get_report_data():
+    rows = get_db().execute(
+        """SELECT * FROM medicines
+        WHERE user_id=? ORDER BY expiry_date ASC""",
+        (session["user_id"],)
+    ).fetchall()
+
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["status"] = medicine_status(row["expiry_date"])
+        result.append(item)
+
+    return result
 
 
 @app.route("/")
@@ -319,18 +346,138 @@ def delete_medicine(medicine_id):
 @app.route("/reports")
 @login_required
 def reports():
-    rows = get_db().execute(
-        "SELECT * FROM medicines WHERE user_id=? ORDER BY expiry_date ASC",
-        (session["user_id"],)
-    ).fetchall()
+    return render_template(
+        "reports.html",
+        medicines=get_report_data()
+    )
 
-    result = []
-    for row in rows:
-        item = dict(row)
-        item["status"] = medicine_status(row["expiry_date"])
-        result.append(item)
 
-    return render_template("reports.html", medicines=result)
+@app.route("/reports/pdf")
+@login_required
+def download_pdf():
+    medicines = get_report_data()
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=30,
+        leftMargin=30,
+        topMargin=35,
+        bottomMargin=30
+    )
+
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph("MEDBAY - Medicine Inventory Report", styles["Title"]),
+        Spacer(1, 15),
+        Paragraph(
+            f"Generated: {date.today().isoformat()}",
+            styles["Normal"]
+        ),
+        Spacer(1, 15)
+    ]
+
+    data = [[
+        "Medicine", "Category", "Batch",
+        "Quantity", "Expiry", "Status"
+    ]]
+
+    for item in medicines:
+        data.append([
+            str(item["name"]),
+            str(item["category"] or ""),
+            str(item["batch_no"] or ""),
+            str(item["quantity"]),
+            str(item["expiry_date"]),
+            str(item["status"])
+        ])
+
+    if len(data) == 1:
+        data.append(["No medicines", "", "", "", "", ""])
+
+    table = Table(
+        data,
+        repeatRows=1,
+        colWidths=[105, 75, 75, 48, 75, 75]
+    )
+
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#092b2b")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("PADDING", (0, 0), (-1, -1), 6),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+         [colors.white, colors.HexColor("#eef5f2")])
+    ]))
+
+    story.append(table)
+    doc.build(story)
+    buffer.seek(0)
+
+    return send_file(
+        buffer,
+        as_attachment=True,
+        download_name="MEDBAY_Report.pdf",
+        mimetype="application/pdf"
+    )
+
+
+@app.route("/reports/excel")
+@login_required
+def download_excel():
+    medicines = get_report_data()
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Medicine Inventory"
+
+    sheet.append([
+        "Medicine", "Category", "Batch Number",
+        "Quantity", "Purchase Date", "Expiry Date", "Status"
+    ])
+
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill(
+            fill_type="solid",
+            fgColor="092B2B"
+        )
+
+    for item in medicines:
+        sheet.append([
+            item["name"],
+            item["category"] or "",
+            item["batch_no"] or "",
+            item["quantity"],
+            item["purchase_date"] or "",
+            item["expiry_date"],
+            item["status"]
+        ])
+
+    for column in sheet.columns:
+        max_length = max(
+            len(str(cell.value or "")) for cell in column
+        )
+        sheet.column_dimensions[column[0].column_letter].width = (
+            min(max_length + 3, 35)
+        )
+
+    buffer = BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+
+    return send_file(
+        buffer,
+        as_attachment=True,
+        download_name="MEDBAY_Inventory.xlsx",
+        mimetype=(
+            "application/vnd.openxmlformats-officedocument."
+            "spreadsheetml.sheet"
+        )
+    )
 
 
 @app.route("/analytics")
